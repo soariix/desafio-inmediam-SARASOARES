@@ -35,4 +35,9 @@ return [
         ],
     ],
 
+    'asaas' => [
+        'key' => env('ASAAS_TOKEN'),
+        'url' => env('ASAAS_URL', 'https://sandbox.asaas.com/api/v3'),
+    ],
+
 ];

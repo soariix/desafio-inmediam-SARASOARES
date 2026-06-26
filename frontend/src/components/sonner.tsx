@@ -1,15 +1,17 @@
 'use client'
 
+import { forwardRef } from 'react'
 import { useTheme } from 'next-themes'
 import { Toaster as Sonner } from 'sonner'
 
 type ToasterProps = React.ComponentProps<typeof Sonner>
 
-const Toaster = ({ ...props }: ToasterProps) => {
-  const { theme = 'system' } = useTheme()
+const Toaster = forwardRef<HTMLDivElement, ToasterProps>((props, ref) => {
+  const { theme = 'system', ...rest } = props
 
   return (
     <Sonner
+      ref={ref}
       theme={theme as ToasterProps['theme']}
       className="toaster group"
       toastOptions={{
@@ -23,9 +25,11 @@ const Toaster = ({ ...props }: ToasterProps) => {
             'group-[.toast]:bg-muted group-[.toast]:text-muted-foreground',
         },
       }}
-      {...props}
+      {...rest}
     />
   )
-}
+})
+
+Toaster.displayName = 'Toaster'
 
 export { Toaster }

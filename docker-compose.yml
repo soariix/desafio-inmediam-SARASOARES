@@ -1,16 +1,16 @@
 services:
   postgres:
-    image: postgres
+    image: postgres:16
     ports:
-      - "5432:5432"
+      - "5433:5432"
     environment:
       POSTGRES_DB: desafio
-      POSTGRES_USER: user
-      POSTGRES_PASSWORD: password
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: cheguei123
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U user -d desafio"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d desafio"]
       interval: 5s
       timeout: 5s
       retries: 5

@@ -2,8 +2,8 @@ import 'react-credit-cards-2/dist/es/styles-compiled.css'
 
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Button, Input, Label } from '@inmediam/ui'
-import { useMutation } from '@tanstack/react-query'
-import axios from 'axios'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { AxiosError } from 'axios'
 import { Loader2 } from 'lucide-react'
 import { useState } from 'react'
 import Cards, { Focused } from 'react-credit-cards-2'
@@ -11,11 +11,19 @@ import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import { z } from 'zod'
 
+import { api } from '@/lib/react-query'
+
 const paymentSchema = z.object({
-  cardNumber: z.string(),
-  holderName: z.string(),
-  expiryDate: z.string(),
-  cvv: z.string(),
+  cardNumber: z
+    .string()
+    .min(13, 'Número do cartão inválido')
+    .max(19, 'Número do cartão inválido')
+    .regex(/^\d+$/, 'Use apenas números'),
+  holderName: z.string().min(1, 'Informe o nome do titular'),
+  expiryDate: z
+    .string()
+    .regex(/^(0[1-9]|1[0-2])\/\d{2}$/, 'Use o formato MM/AA'),
+  cvv: z.string().regex(/^\d{3,4}$/, 'CVV inválido'),
 })
 
 type PaymentFormData = z.infer<typeof paymentSchema>
@@ -26,9 +34,8 @@ interface PaymentFormProps {
 }
 
 export function PaymentForm({ billingId, amount }: PaymentFormProps) {
-  const [cardNumber, setCardNumber] = useState<string>()
-  const [cvv, setCvv] = useState<string>()
   const [focused, setFocused] = useState<Focused>('')
+  const queryClient = useQueryClient()
 
   const {
     register,
@@ -37,35 +44,33 @@ export function PaymentForm({ billingId, amount }: PaymentFormProps) {
     formState: { errors },
   } = useForm<PaymentFormData>({
     resolver: zodResolver(paymentSchema),
+    defaultValues: { cardNumber: '', holderName: '', expiryDate: '', cvv: '' },
   })
 
-  const watchedValues = {
-    cardNumber: watch('cardNumber', ''),
-    holderName: watch('holderName', ''),
-    expiryDate: watch('expiryDate', ''),
-    cvv: watch('cvv', ''),
-  }
+  const watchedValues = watch()
 
-  const { mutateAsync: submitPayment, isPending } = useMutation({
+  const { mutateAsync: submitPayment, isPending, isSuccess } = useMutation({
     mutationFn: (data: PaymentFormData) =>
-      axios
-        .create()
-        .post(`http://localhost:8000/api/billing/${billingId}/pay`, {
-          card_number: data.cardNumber,
-          card_holder_name: data.holderName,
-          expiry_date: data.expiryDate,
-          cvv: data.cvv,
-          amount,
-        }),
+      api.post(`/billing/${billingId}/pay`, {
+        card_number: data.cardNumber,
+        card_holder_name: data.holderName,
+        expiry_date: data.expiryDate,
+        cvv: data.cvv,
+        amount,
+      }),
     onSuccess: () => {
       toast.success('Pagamento realizado com sucesso!')
+      queryClient.invalidateQueries({ queryKey: ['billing', billingId] })
     },
-    onError: () => {
-      toast.success('Dados salvos com sucesso!')
+    onError: (error: AxiosError<{ error?: string }>) => {
+      toast.error(
+        error.response?.data?.error ?? 'Não foi possível processar o pagamento.',
+      )
     },
   })
 
   function handlePayment(data: PaymentFormData) {
+    if (isPending || isSuccess) return
     submitPayment(data)
   }
 
@@ -77,10 +82,10 @@ export function PaymentForm({ billingId, amount }: PaymentFormProps) {
 
       <div className="mb-6">
         <Cards
-          number={cardNumber || watchedValues.cardNumber || ''}
-          name={watchedValues.holderName}
-          expiry={watchedValues.expiryDate}
-          cvc={cvv || watchedValues.cvv || ''}
+          number={watchedValues.cardNumber || ''}
+          name={watchedValues.holderName || ''}
+          expiry={watchedValues.expiryDate || ''}
+          cvc={watchedValues.cvv || ''}
           focused={focused}
         />
       </div>
@@ -91,12 +96,12 @@ export function PaymentForm({ billingId, amount }: PaymentFormProps) {
           <Input
             id="cardNumber"
             placeholder="0000 0000 0000 0000"
-            value={cardNumber}
-            {...register('cardNumber')}
-            onChange={(e) => {
-              setCardNumber(e.target.value)
-              register('cardNumber').onChange(e)
-            }}
+            maxLength={19}
+            {...register('cardNumber', {
+              onChange: (e) => {
+                e.target.value = e.target.value.replace(/\D/g, '').slice(0, 19)
+              },
+            })}
             onFocus={() => setFocused('number')}
           />
           {errors.cardNumber && (
@@ -127,7 +132,15 @@ export function PaymentForm({ billingId, amount }: PaymentFormProps) {
             <Input
               id="expiryDate"
               placeholder="MM/AA"
-              {...register('expiryDate')}
+              maxLength={5}
+              {...register('expiryDate', {
+                onChange: (e) => {
+                
+                  let v = e.target.value.replace(/\D/g, '')
+                  if (v.length >= 3) v = v.slice(0, 2) + '/' + v.slice(2, 4)
+                  e.target.value = v
+                },
+              })}
               onFocus={() => setFocused('expiry')}
             />
             {errors.expiryDate && (
@@ -142,12 +155,7 @@ export function PaymentForm({ billingId, amount }: PaymentFormProps) {
             <Input
               id="cvv"
               placeholder="123"
-              value={cvv}
               {...register('cvv')}
-              onChange={(e) => {
-                setCvv(e.target.value)
-                register('cvv').onChange(e)
-              }}
               onFocus={() => setFocused('cvc')}
             />
             {errors.cvv && (
@@ -156,12 +164,18 @@ export function PaymentForm({ billingId, amount }: PaymentFormProps) {
           </div>
         </div>
 
-        <Button type="submit" className="w-full" disabled={isPending}>
+        <Button
+          type="submit"
+          className="w-full"
+          disabled={isPending || isSuccess}
+        >
           {isPending ? (
             <>
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               Processando...
             </>
+          ) : isSuccess ? (
+            'Pago'
           ) : (
             'Pagar'
           )}
